@@ -1,10 +1,8 @@
-
 {
   "appId": "com.jeet.recorder",
   "appName": "JEET RECORDER",
-  "webDir": ".",
+  "webDir": "www",
   "server": {
     "androidScheme": "https"
   }
 }
-
