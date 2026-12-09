@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#080b16">
+<title>JEET RECORDER V6.0</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080b16;color:#fff;
+ font-family:Arial,sans-serif;min-height:100vh;
+}
+.app{max-width:480px;margin:auto;padding:22px 18px}
+header{text-align:center;padding:22px 0}
+.logo{
+ width:65px;height:65px;border-radius:22px;
+ background:linear-gradient(135deg,#7557ff,#00c8ff);
+ display:grid;place-items:center;font-size:30px;
+ margin:auto auto 12px;
+}
+h1{font-size:25px;margin:8px 0}
+h1 span{color:#9b87ff}
+.sub{color:#8993a9;font-size:13px}
+.card{
+ background:#121a2b;border:1px solid #25314a;
+ border-radius:20px;padding:22px;margin:18px 0;
+}
+.status{text-align:center;color:#9ba8c0;font-size:14px}
+.timer{
+ text-align:center;font-size:48px;font-weight:bold;
+ letter-spacing:2px;margin:22px 0;
+ font-variant-numeric:tabular-nums;
+}
+.visualizer{
+ height:65px;display:flex;align-items:center;
+ justify-content:center;gap:4px;margin:15px 0;
+}
+.bar{width:4px;border-radius:5px;background:#7864ff;height:12px}
+.controls{display:flex;justify-content:center;gap:14px;flex-wrap:wrap}
+button{
+ border:0;border-radius:14px;padding:14px 19px;
+ font-size:14px;font-weight:bold;cursor:pointer;
+ color:white;background:#29344d;
+}
+button:disabled{opacity:.35;cursor:not-allowed}
+.record{background:#e74765;width:75px;height:75px;border-radius:50%;font-size:25px}
+.pause{background:#7159e8}
+.stop{background:#27364e}
+.secondary{background:#27364e}
+button:active{transform:scale(.96)}
+.section-title{font-size:17px;margin:24px 0 12px}
+.recording{
+ background:#121a2b;border:1px solid #25314a;
+ border-radius:15px;padding:15px;margin:10px 0;
+}
+.recording audio{width:100%;margin-top:12px}
+.recording a{display:inline-block;margin-top:10px;color:#a99aff}
+.name{font-weight:bold;margin-bottom:5px}
+.meta{font-size:12px;color:#8993a9}
+.note{font-size:12px;color:#8993a9;line-height:1.6}
+footer{text-align:center;color:#68738a;font-size:12px;padding:25px}
+</style>
+</head>
+
+<body>
+<div class="app">
+<header>
+ <div class="logo">🎙️</div>
+ <h1>JEET <span>RECORDER</span></h1>
+ <div class="sub">VERSION 6.0 • PROFESSIONAL AUDIO STUDIO</div>
+</header>
+
+<div class="card">
+ <div class="status" id="status">READY TO RECORD</div>
+ <div class="timer" id="timer">00:00:00</div>
+
+ <div class="visualizer" id="visualizer">
+  <div class="bar"></div><div class="bar"></div>
+  <div class="bar"></div><div class="bar"></div>
+  <div class="bar"></div><div class="bar"></div>
+  <div class="bar"></div><div class="bar"></div>
+  <div class="bar"></div><div class="bar"></div>
+  <div class="bar"></div><div class="bar"></div>
+  <div class="bar"></div><div class="bar"></div>
+  <div class="bar"></div><div class="bar"></div>
+ </div>
+
+ <div class="controls">
+  <button class="record" id="recordBtn" onclick="startRecording()">●</button>
+  <button class="pause" id="pauseBtn" onclick="pauseRecording()" disabled>Ⅱ Pause</button>
+  <button class="stop" id="stopBtn" onclick="stopRecording()" disabled>■ Stop</button>
+ </div>
+ <p class="note" style="text-align:center;margin-top:20px">
+  Tap the red button to start recording.
+ </p>
+</div>
+
+<h3 class="section-title">⚙️ Recording Settings</h3>
+<div class="card">
+ <label><input type="checkbox" id="noise" checked> Noise suppression</label>
+ <br><br>
+ <label><input type="checkbox" id="echo" checked> Echo cancellation</label>
+ <br><br>
+ <label><input type="checkbox" id="autoGain" checked> Automatic gain control</label>
+</div>
+
+<h3 class="section-title">🎵 My Recordings</h3>
+<div id="recordings">
+ <div class="note">Your recordings will appear here.</div>
+</div>
+
+<footer>JEET RECORDER V6.0<br>Made for creators 🎧</footer>
+</div>
+
+<script>
+let recorder=null;
+let stream=null;
+let chunks=[];
+let seconds=0;
+let timerInterval=null;
+let recordingNumber=0;
+let audioContext=null;
+let analyser=null;
+let animationId=null;
+
+const $=id=>document.getElementById(id);
+
+function formatTime(s){
+ const h=String(Math.floor(s/3600)).padStart(2,'0');
+ const m=String(Math.floor((s%3600)/60)).padStart(2,'0');
+ const sec=String(s%60).padStart(2,'0');
+ return `${h}:${m}:${sec}`;
+}
+
+function updateTimer(){
+ $('timer').textContent=formatTime(seconds);
+}
+
+async function startRecording(){
+ try{
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+   throw new Error("Microphone recording requires HTTPS or a secure browser.");
+  }
+
+  stream=await navigator.mediaDevices.getUserMedia({
+   audio:{
+    noiseSuppression:$('noise').checked,
+    echoCancellation:$('echo').checked,
+    autoGainControl:$('autoGain').checked
+   }
+  });
+
+  chunks=[];
+  seconds=0;
+  updateTimer();
+
+  const options={};
+  if(MediaRecorder.isTypeSupported('audio/webm;codecs=opus')){
+   options.mimeType='audio/webm;codecs=opus';
+  }
+
+  recorder=new MediaRecorder(stream,options);
+
+  recorder.ondataavailable=e=>{
+   if(e.data && e.data.size>0) chunks.push(e.data);
+  };
+
+  recorder.onstop=saveRecording;
+  recorder.start(500);
+
+  $('status').textContent='🔴 RECORDING';
+  $('recordBtn').disabled=true;
+  $('pauseBtn').disabled=false;
+  $('stopBtn').disabled=false;
+
+  timerInterval=setInterval(()=>{
+   if(recorder && recorder.state==='recording'){
+    seconds++;
+    updateTimer();
+   }
+  },1000);
+
+  startVisualizer(stream);
+
+ }catch(error){
+  alert('Recording error: '+error.message);
+ }
+}
+
+function pauseRecording(){
+ if(!recorder)return;
+
+ if(recorder.state==='recording'){
+  recorder.pause();
+  $('pauseBtn').textContent='▶ Resume';
+  $('status').textContent='⏸ PAUSED';
+ }else if(recorder.state==='paused'){
+  recorder.resume();
+  $('pauseBtn').textContent='Ⅱ Pause';
+  $('status').textContent='🔴 RECORDING';
+ }
+}
+
+function stopRecording(){
+ if(recorder && recorder.state!=='inactive'){
+  recorder.stop();
+ }
+ clearInterval(timerInterval);
+
+ if(stream){
+  stream.getTracks().forEach(track=>track.stop());
+  stream=null;
+ }
+
+ stopVisualizer();
+
+ $('status').textContent='RECORDING COMPLETED';
+ $('recordBtn').disabled=false;
+ $('pauseBtn').disabled=true;
+ $('stopBtn').disabled=true;
+ $('pauseBtn').textContent='Ⅱ Pause';
+}
+
+function saveRecording(){
+ const type=recorder.mimeType || 'audio/webm';
+ const blob=new Blob(chunks,{type});
+ if(blob.size===0)return;
+
+ recordingNumber++;
+ const url=URL.createObjectURL(blob);
+ const date=new Date();
+ const name='JEET_Recording_'+recordingNumber;
+
+ const item=document.createElement('div');
+ item.className='recording';
+
+ const title=document.createElement('div');
+ title.className='name';
+ title.textContent='🎧 '+name;
+
+ const meta=document.createElement('div');
+ meta.className='meta';
+ meta.textContent=date.toLocaleString()+' • '+(blob.size/1024).toFixed(1)+' KB';
+
+ const player=document.createElement('audio');
+ player.controls=true;
+ player.src=url;
+
+ const download=document.createElement('a');
+ download.href=url;
+ download.download=name+'.webm';
+ download.textContent='⬇ Download Recording';
+
+ item.append(title,meta,player,document.createElement('br'),download);
+ $('recordings').prepend(item);
+}
+
+function startVisualizer(mediaStream){
+ try{
+  audioContext=new (window.AudioContext || window.webkitAudioContext)();
+  const source=audioContext.createMediaStreamSource(mediaStream);
+  analyser=audioContext.createAnalyser();
+  analyser.fftSize=64;
+  source.connect(analyser);
+
+  const bars=document.querySelectorAll('.bar');
+  const data=new Uint8Array(analyser.frequencyBinCount);
+
+  function draw(){
+   analyser.getByteFrequencyData(data);
+   bars.forEach((bar,i)=>{
+    const value=data[i] || 0;
+    bar.style.height=Math.max(8,value/3)+'px';
+   });
+   animationId=requestAnimationFrame(draw);
+  }
+  draw();
+ }catch(e){}
+}
+
+function stopVisualizer(){
+ if(animationId)cancelAnimationFrame(animationId);
+ if(audioContext){
+  audioContext.close();
+  audioContext=null;
+ }
+ document.querySelectorAll('.bar').forEach(bar=>{
+  bar.style.height='12px';
+ });
+}
+
+</script>
+</body>
+</html>
